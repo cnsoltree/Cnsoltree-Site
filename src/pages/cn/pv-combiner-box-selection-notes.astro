@@ -1,0 +1,184 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import PvCombinerSizingCalculator from '../../components/PvCombinerSizingCalculator.astro';
+import { Content, getHeadings } from '@/content/resource-notes/pv-combiner-box-selection-notes.md';
+
+const title = '光伏汇流箱选型笔记';
+const description =
+  '以 550 W 光伏组件为例，记录汇流箱的电压与电流计算、SPD、gPV 熔断器、直流断路器、MPPT 配置和询盘参数。';
+const chapters = getHeadings().filter(({ depth }) => depth === 2);
+---
+
+<BaseLayout
+  title={title}
+  description={description}
+  path="/cn/pv-combiner-box-selection-notes"
+  noindex
+>
+  <article lang="zh-CN">
+    <header class="bg-[#0b231c] text-white">
+      <div class="container py-12 sm:py-20">
+        <nav aria-label="面包屑" class="mb-8 text-sm text-green-100">
+          <a href="/resources" lang="en" class="underline-offset-4 hover:underline">
+            Resources
+          </a>
+          <span aria-hidden="true" class="mx-2">
+            /
+          </span>
+          <span aria-current="page">光伏汇流箱选型笔记</span>
+        </nav>
+        <h1 class="text-3xl font-bold tracking-tight sm:text-5xl">{title}</h1>
+        <p class="mt-5 max-w-2xl leading-8 text-green-50">{description}</p>
+      </div>
+    </header>
+
+    <div class="mx-auto grid w-full max-w-[100rem] grid-cols-1 gap-8 px-4 py-10 sm:px-6 sm:py-14 lg:grid-cols-[max-content_minmax(0,1fr)] lg:px-8">
+      <aside class="min-w-0">
+        <nav
+          aria-labelledby="chapter-heading"
+          class="overflow-x-auto rounded-2xl border border-gray-200 bg-white px-5 py-4 lg:sticky lg:top-28 lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto"
+        >
+          <h2 id="chapter-heading" class="pb-2 text-sm font-bold text-gray-900">
+            章节目录
+          </h2>
+          <ol class="w-max min-w-full space-y-0.5">
+            {chapters.map(({ slug, text }) => (
+              <li>
+                <a
+                  href={`#${slug}`}
+                  class="block rounded-md px-2 py-1.5 text-sm leading-6 whitespace-nowrap text-gray-700 hover:bg-green-50 hover:text-green-900 focus-visible:outline-green-700"
+                >
+                  {text}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      </aside>
+
+      <div class="min-w-0">
+        <p class="mb-8 rounded-xl border border-green-200 bg-green-50 px-5 py-4 text-sm leading-7 text-green-950">
+          本页用于学习与询价前的参数初筛。实际项目应依据设备规格书、安装条件和当地标准进行工程校核。
+        </p>
+        <div class="notes prose prose-slate max-w-none leading-8 prose-a:text-green-800">
+          <Content />
+          <PvCombinerSizingCalculator />
+        </div>
+      </div>
+    </div>
+  </article>
+</BaseLayout>
+
+<script>
+  import { coldFactor } from '@/lib/combiner-selector.mjs';
+
+  const form = document.querySelector<HTMLFormElement>('#pv-string-simulator');
+  if (form) {
+    const panels = form.querySelector<HTMLInputElement>('[name="panels"]')!;
+    const strings = form.querySelector<HTMLInputElement>('[name="strings"]')!;
+    const temperature = form.querySelector<HTMLInputElement>('[name="temperature"]')!;
+    const branches = form.querySelector<HTMLElement>('[data-branches]')!;
+    const template = form.querySelector<HTMLTemplateElement>('template')!;
+    const values = new Map(
+      [...form.querySelectorAll<HTMLElement>('[data-value]')].map((element) => [
+        element.dataset.value,
+        element,
+      ]),
+    );
+
+    const module = { watts: 550, voc: 50, vmp: 41.67, imp: 13.2, isc: 14, vocCoefficient: -0.28 };
+
+    function render() {
+      const count = panels.valueAsNumber;
+      const parallel = strings.valueAsNumber;
+      const low = temperature.valueAsNumber;
+      const total = count * parallel;
+      const imp = `${(parallel * module.imp).toFixed(1)} A`;
+      const readings = {
+        panels: `${count} 块`,
+        strings: `${parallel} 串`,
+        temperature: `${String(low).replace('-', '−')} ℃`,
+        capacity: `${((total * module.watts) / 1000).toFixed(2)} kWp`,
+        total: `${total} 块`,
+        voc: `${(count * module.voc * coldFactor(module.vocCoefficient, low)).toFixed(1)} V`,
+        vmp: `${(count * module.vmp).toFixed(1)} V`,
+        imp,
+        isc: `${parallel * module.isc} A`,
+        'diagram-current': imp,
+      };
+
+      for (const [name, value] of Object.entries(readings)) {
+        const element = values.get(name)!;
+        if (element.textContent !== value) element.textContent = value;
+      }
+
+      const diagram = document.createDocumentFragment();
+      for (let index = 0; index < parallel; index++) {
+        const branch = template.content.cloneNode(true) as DocumentFragment;
+        branch.querySelector('[data-string-label]')!.textContent = `${count} 块 × 550 W`;
+        diagram.append(branch);
+      }
+      branches.replaceChildren(diagram);
+    }
+
+    form.addEventListener('input', render);
+    form.addEventListener('reset', () => requestAnimationFrame(render));
+    render();
+    form.querySelector('fieldset')!.disabled = false;
+    form.querySelector<HTMLElement>('[data-diagram]')!.hidden = false;
+  }
+</script>
+
+<style>
+  .notes :global(.pv-string-branch::after) {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 2px;
+    background: var(--color-amber-600);
+    content: '';
+  }
+
+  .notes :global(.pv-string-branch:first-child::after) {
+    top: calc(50% - 2px);
+  }
+
+  .notes :global(.pv-string-branch:last-child::after) {
+    bottom: 50%;
+  }
+
+  .notes :global(h2[id]),
+  .notes :global(h3[id]) {
+    scroll-margin-top: 7rem;
+  }
+
+  .notes :global(h2[id]:not(:first-child)) {
+    border-top: 1px solid var(--color-gray-200);
+    padding-top: 1.75rem;
+  }
+
+  .notes :global(table) {
+    border: 1px solid var(--color-gray-200);
+  }
+
+  .notes :global(thead) {
+    background-color: var(--color-green-50);
+  }
+
+  .notes :global(th),
+  .notes :global(td) {
+    padding: 0.65rem 0.85rem;
+  }
+
+  @media (width < 48rem) {
+    .notes :global(table) {
+      display: block;
+      overflow-x: auto;
+    }
+
+    .notes :global(th),
+    .notes :global(td) {
+      min-width: 5.5rem;
+      overflow-wrap: anywhere;
+    }
+  }
+</style>

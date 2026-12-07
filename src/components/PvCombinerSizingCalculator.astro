@@ -1,0 +1,399 @@
+---
+import { BREAKERS } from '@/lib/combiner-selector.mjs';
+
+const moduleFields = [
+  { name: 'power', label: '组件功率 (W)', value: 550, min: 1, max: 5000, step: 'any' },
+  { name: 'voc', label: '开路电压 Voc (V)', value: 50, min: 0.1, max: 2000, step: 'any' },
+  { name: 'imp', label: '工作电流 Imp (A)', value: 13.2, min: 0.01, max: 500, step: 'any' },
+  { name: 'isc', label: '短路电流 Isc (A)', value: 14, min: 0.01, max: 500, step: 'any' },
+  {
+    name: 'maxFuse',
+    label: '最大串联熔断器额定值 (A)',
+    value: 25,
+    min: 0.1,
+    max: 630,
+    step: 'any',
+  },
+  { name: 'beta', label: 'Voc 温度系数绝对值 (%/℃)', value: 0.28, min: 0.1, max: 0.6, step: 'any' },
+];
+const inverterFields = [
+  { name: 'maxDc', label: '逆变器最大 DC 输入电压 (V)', value: 600, min: 0.1, max: 3000 },
+  { name: 'maxImp', label: '每路 MPPT 最大工作电流 (A)', value: 22, min: 0.01, max: 10000 },
+  { name: 'maxIsc', label: '每路 MPPT 最大短路电流 (A)', value: 36, min: 0.01, max: 10000 },
+];
+const results = [
+  ['capacity', '光伏总装机容量'],
+  ['coldVoc', '低温开路电压'],
+  ['outputImp', '每路输出 STC 工作电流'],
+  ['outputIsc', '每路输出 STC 短路电流'],
+  ['fuse', '支路熔断器候选（如需安装）'],
+  ['breaker', '每路总开关电流候选'],
+];
+const checks = [
+  ['spd', 'SPD 持续工作电压'],
+  ['inverter', '逆变器最大 DC 输入电压'],
+  ['mppt', '每路 MPPT 工作电流（STC）'],
+  ['shortCircuit', '每路 MPPT 短路电流（示例 × 1.25）'],
+  ['switch', '总开关额定电流初筛'],
+];
+const numberClass =
+  'mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-green-700 focus:outline-green-700';
+---
+
+<template id="pv-combiner-sizing-template">
+  <form
+    class="not-prose my-6 w-full rounded-2xl border border-slate-200 bg-white p-4 sm:p-6"
+    aria-labelledby="pv-sizing-heading"
+  >
+    <h3 id="pv-sizing-heading" class="text-xl font-bold text-slate-950">
+      PV Combiner Box 选型计算器
+    </h3>
+    <p class="mt-2 text-sm text-slate-600">光伏直流汇流箱教学与报价前初筛</p>
+
+    <fieldset class="mt-6">
+      <legend class="mb-3 font-semibold text-slate-950">光伏板参数</legend>
+      <div class="grid gap-3 sm:grid-cols-2">
+        {moduleFields.map(({ label, ...input }) => (
+          <label class="block text-sm text-slate-700">
+            {label}
+            <input type="number" required class={numberClass} {...input} />
+          </label>
+        ))}
+      </div>
+      <label class="mt-4 block text-sm text-slate-700">
+        <span class="flex justify-between gap-2">
+          最低设计电池片温度 <span data-value="temperature"></span>
+        </span>
+        <input
+          class="mt-2 block w-full accent-green-700"
+          type="range"
+          name="temperature"
+          min="-50"
+          max="25"
+          value="-10"
+        />
+      </label>
+    </fieldset>
+
+    <fieldset class="mt-6 border-t border-slate-200 pt-5">
+      <legend class="sr-only">汇流箱配置</legend>
+      <p class="font-semibold text-slate-950">汇流箱配置</p>
+      <label class="mt-3 block text-sm text-slate-700">
+        <span class="flex justify-between gap-2">
+          每串光伏板数量 <span data-value="panels"></span>
+        </span>
+        <input
+          class="mt-2 block w-full accent-green-700"
+          type="range"
+          name="panels"
+          min="1"
+          max="30"
+          value="10"
+        />
+      </label>
+      <label class="mt-4 block text-sm text-slate-700">
+        <span class="flex justify-between gap-2">
+          输入组串数量 <span data-value="strings"></span>
+        </span>
+        <input
+          class="mt-2 block w-full accent-green-700"
+          type="range"
+          name="strings"
+          min="1"
+          max="16"
+          value="2"
+        />
+      </label>
+      <fieldset class="mt-4 space-y-2 text-sm text-slate-700">
+        <legend class="sr-only">输出方式</legend>
+        <label class="block">
+          <input class="mr-2 accent-green-700" type="radio" name="mode" value="combined" />{' '}
+          所有组串汇流至一个输出
+        </label>
+        <label class="block">
+          <input class="mr-2 accent-green-700" type="radio" name="mode" value="separate" checked />{' '}
+          每串使用独立输出
+        </label>
+      </fieldset>
+      <div data-diagram aria-hidden="true" class="mt-4 rounded-xl bg-slate-50 p-3 sm:p-4">
+        <div class="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-center">
+          <div data-branches></div>
+          <div data-combined class="flex items-center">
+            <span class="h-0.5 flex-1 bg-amber-600"></span>
+            <span
+              data-value="diagramCurrent"
+              class="rounded border border-slate-300 bg-white px-2 py-1 text-center text-xs font-semibold text-slate-900 sm:text-sm"
+            ></span>
+          </div>
+        </div>
+        <p data-value="configuration" class="mt-2 text-center text-sm text-slate-600"></p>
+      </div>
+      <fieldset class="mt-4 text-sm text-slate-700">
+        <legend class="mb-2">熔断器和总开关的电流计算倍数</legend>
+        <div class="flex flex-wrap gap-4">
+          {[1, 1.25, 1.5, 1.56].map((factor) => (
+            <label>
+              <input
+                class="mr-1 accent-green-700"
+                type="radio"
+                name="factor"
+                value={factor}
+                checked={factor === 1}
+              />{' '}
+              {factor.toFixed(2)}
+            </label>
+          ))}
+        </div>
+        <div class="mt-3 space-y-2 text-sm leading-6 text-slate-600">
+          <p>
+            就看你这块板的 14
+            A。它是在标准测试条件下测出来的短路电流。到了现场，太阳更强时，板子可能产生更大的电流。箱子里很热时，开关能长期承受的电流也可能下降。所以选开关时，要给这些变化留点余量。
+          </p>
+          <p>计算器里的按钮就是在问你：这次拿多少安来挑规格？</p>
+          <ul class="list-disc space-y-1 pl-5">
+            <li>点 1.00，直接拿 14 A 做比较。</li>
+            <li>点 1.25，多留一点，拿 17.5 A 做比较。</li>
+            <li>点 1.56，再多留一点，拿约 22 A 做比较。</li>
+          </ul>
+        </div>
+      </fieldset>
+    </fieldset>
+
+    <div class="mt-6 border-t border-slate-200 pt-5" aria-live="polite">
+      <p class="font-semibold text-slate-950">初步计算结果</p>
+      <p data-error hidden class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-800"></p>
+      <dl data-results class="mt-4 grid grid-cols-2 gap-x-3 gap-y-4 text-sm text-slate-600">
+        {results.map(([key, label]) => (
+          <div>
+            <dt>{label}</dt>
+            <dd
+              data-value={key}
+              class="mt-1 break-words font-semibold text-slate-950 sm:text-lg"
+            ></dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+
+    <fieldset class="mt-6 border-t border-slate-200 pt-5">
+      <legend class="sr-only">待匹配产品及逆变器参数</legend>
+      <p class="mb-3 font-semibold text-slate-950">待匹配产品及逆变器参数</p>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="block text-sm text-slate-700">
+          SPD Ucpv
+          <select name="spd" class={numberClass}>
+            {[500, 600, 800, 1000, 1200, 1500].map((rating) => (
+              <option value={rating} selected={rating === 600}>
+                {rating} V DC
+              </option>
+            ))}
+          </select>
+        </label>
+        <label class="block text-sm text-slate-700">
+          总开关额定电流
+          <select name="breaker" class={numberClass}>
+            {BREAKERS.map((rating) => (
+              <option value={rating} selected={rating === 32}>
+                {rating} A
+              </option>
+            ))}
+          </select>
+        </label>
+        {inverterFields.map(({ label, ...input }) => (
+          <label class="block text-sm text-slate-700">
+            {label}
+            <input type="number" step="any" required class={numberClass} {...input} />
+          </label>
+        ))}
+      </div>
+    </fieldset>
+
+    <div class="mt-6 border-t border-slate-200 pt-2" data-results aria-live="polite">
+      <dl class="divide-y divide-slate-200 text-sm text-slate-700">
+        {checks.map(([key, label]) => (
+          <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-2.5">
+            <dt>{label}</dt>
+            <dd
+              class="row-span-2 self-center rounded-md px-2 py-1 text-xs font-medium"
+              data-status={key}
+            ></dd>
+            <dd class="tabular-nums text-slate-600" data-value={key}></dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+    <p class="mt-4 text-xs leading-6 text-slate-600">
+      数值仅用于初筛。工程选型仍需校核 SPD 的 Up 和 Iscpv、总开关电压及分断能力、MPPT
+      数量及电压范围、导线、温升、双面增益、故障电流和当地要求。
+    </p>
+    <button
+      type="reset"
+      class="mt-3 w-full rounded-full border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-green-700"
+    >
+      恢复 550 W 参考案例
+    </button>
+  </form>
+</template>
+
+<template id="pv-combiner-sizing-branch">
+  <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,0.7fr)] items-center py-1.5">
+    <span
+      data-label
+      class="rounded-md bg-sky-950 px-1 py-2 text-center text-xs font-medium text-white sm:text-sm"
+    ></span>
+    <span class="relative h-full">
+      <span class="absolute inset-x-0 top-1/2 h-0.5 bg-amber-600"></span>
+    </span>
+  </div>
+</template>
+
+<script>
+  import { BREAKERS, FUSES, coldFactor } from '@/lib/combiner-selector.mjs';
+
+  const mount = document.querySelector('#pv-combiner-sizing');
+  const layout = document.querySelector<HTMLTemplateElement>('#pv-combiner-sizing-template');
+  const branchTemplate = document.querySelector<HTMLTemplateElement>('#pv-combiner-sizing-branch');
+
+  if (mount && layout && branchTemplate) {
+    mount.append(layout.content.cloneNode(true));
+    const form = mount.querySelector('form')!;
+    const values = new Map(
+      [...form.querySelectorAll<HTMLElement>('[data-value]')].map((node) => [
+        node.dataset.value,
+        node,
+      ]),
+    );
+    const statuses = new Map(
+      [...form.querySelectorAll<HTMLElement>('[data-status]')].map((node) => [
+        node.dataset.status,
+        node,
+      ]),
+    );
+    const diagram = form.querySelector<HTMLElement>('[data-diagram]')!;
+    const combinedLine = form.querySelector<HTMLElement>('[data-combined]')!;
+    const branchList = form.querySelector<HTMLElement>('[data-branches]')!;
+    const results = form.querySelectorAll<HTMLElement>('[data-results]');
+    const error = form.querySelector<HTMLElement>('[data-error]')!;
+
+    const show = (key: string, text: string) => {
+      const node = values.get(key)!;
+      if (node.textContent !== text) node.textContent = text;
+    };
+    const rating = (value: number | undefined) => (value ? `${value} A` : '无匹配候选');
+
+    function compare(key: string, actual: number, limit: number, unit: string, decimals: number) {
+      show(key, `${actual.toFixed(decimals)} / ${limit} ${unit}`);
+      const status = statuses.get(key)!;
+      const exceeded = actual - limit > 1e-9;
+      const text = exceeded ? '超出对照值' : '未超出对照值';
+      if (status.textContent !== text) status.textContent = text;
+      status.classList.toggle('bg-red-50', exceeded);
+      status.classList.toggle('text-red-800', exceeded);
+      status.classList.toggle('bg-green-50', !exceeded);
+      status.classList.toggle('text-green-900', !exceeded);
+    }
+
+    function render() {
+      const data = new FormData(form);
+      const panels = Number(data.get('panels'));
+      const strings = Number(data.get('strings'));
+      const temperature = Number(data.get('temperature'));
+      const separate = data.get('mode') === 'separate';
+      const power = Number(data.get('power'));
+      const voc = Number(data.get('voc'));
+      const imp = Number(data.get('imp'));
+      const isc = Number(data.get('isc'));
+      const factor = Number(data.get('factor'));
+      const maxFuse = Number(data.get('maxFuse'));
+
+      show('panels', `${panels} 块`);
+      show('strings', `${strings} 串`);
+      show('temperature', `${temperature} ℃`);
+
+      const invalid = form.querySelector<HTMLInputElement>('input:invalid');
+      const message = invalid
+        ? `请检查「${invalid.labels?.[0]?.textContent?.trim()}」的数值。允许范围为 ${invalid.min} 至 ${invalid.max}。`
+        : imp > isc
+          ? '组件工作电流 Imp 应小于或等于短路电流 Isc，请核对规格书。'
+          : '';
+      error.textContent = message;
+      error.hidden = !message;
+      results.forEach((section) => {
+        section.hidden = Boolean(message);
+      });
+      diagram.hidden = Boolean(message);
+      if (message) return;
+
+      const stringsPerOutput = separate ? 1 : strings;
+      const outputs = separate ? strings : 1;
+      const coldVoc = panels * voc * coldFactor(Number(data.get('beta')), temperature);
+      const outputImp = stringsPerOutput * imp;
+      const outputIsc = stringsPerOutput * isc;
+      const fuseTarget = isc * factor;
+      const switchTarget = outputIsc * factor;
+      const fuse = FUSES.find((value) => value >= fuseTarget - 1e-9 && value <= maxFuse);
+      const breaker = BREAKERS.find((value) => value >= switchTarget - 1e-9);
+
+      show('capacity', `${((panels * strings * power) / 1000).toFixed(2)} kWp`);
+      show('coldVoc', `${coldVoc.toFixed(1)} V`);
+      show('outputImp', `${outputImp.toFixed(1)} A`);
+      show('outputIsc', `${outputIsc.toFixed(1)} A`);
+      show('fuse', rating(fuse));
+      show('breaker', rating(breaker));
+      compare('spd', coldVoc, Number(data.get('spd')), 'V', 1);
+      compare('inverter', coldVoc, Number(data.get('maxDc')), 'V', 1);
+      compare('mppt', outputImp, Number(data.get('maxImp')), 'A', 1);
+      compare('shortCircuit', outputIsc * 1.25, Number(data.get('maxIsc')), 'A', 1);
+      compare('switch', switchTarget, Number(data.get('breaker')), 'A', 2);
+
+      show('diagramCurrent', `${outputImp.toFixed(1)} A`);
+      show('configuration', `${strings} 进 ${outputs} 出`);
+      combinedLine.hidden = separate;
+      branchList.classList.toggle('col-span-2', separate);
+      branchList.classList.toggle('combined-branches', !separate);
+      const diagramRows = document.createDocumentFragment();
+      for (let i = 0; i < strings; i++) {
+        const fragment = branchTemplate!.content.cloneNode(true) as DocumentFragment;
+        const row = fragment.firstElementChild!;
+        row.querySelector('[data-label]')!.textContent = `${panels} 块 · ${imp.toFixed(1)} A`;
+        row.classList.add('relative');
+        if (separate) {
+          row.classList.add('separate-output');
+          const out = document.createElement('span');
+          out.className = 'pl-2 text-xs text-blue-800 sm:text-sm';
+          out.textContent = `输出 ${i + 1}`;
+          row.append(out);
+        }
+        diagramRows.append(fragment);
+      }
+      branchList.replaceChildren(diagramRows);
+    }
+
+    form.addEventListener('submit', (event) => event.preventDefault());
+    form.addEventListener('input', render);
+    form.addEventListener('reset', () => requestAnimationFrame(render));
+    render();
+  }
+</script>
+
+<style>
+  .separate-output {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr) auto;
+  }
+
+  .combined-branches > div::after {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 2px;
+    background: var(--color-amber-600);
+    content: '';
+  }
+
+  .combined-branches > div:first-child::after {
+    top: 50%;
+  }
+
+  .combined-branches > div:last-child::after {
+    bottom: calc(50% - 2px);
+  }
+</style>

@@ -33,6 +33,15 @@ export const landingPages: {
       'ST 系列冷轧钢板汇流箱选型计算器：按电压、单串 Isc 和路数推荐型号，并匹配熔丝、断路器和 SPD。',
   },
   {
+    title: '光伏汇流箱选型笔记（中文）',
+    href: '/cn/pv-combiner-box-selection-notes',
+    groupSlug: 'solar-pv-components',
+    topics: ['pv-combiner-box'],
+    noindex: true,
+    description:
+      '用 550 W 组件案例梳理光伏汇流箱选型，涵盖 SPD、熔断器、直流断路器、MPPT 配置与询盘参数。',
+  },
+  {
     title: 'AC MCB Miniature Circuit Breakers',
     href: '/ac-mcb',
     groupSlug: 'circuit-protection',
